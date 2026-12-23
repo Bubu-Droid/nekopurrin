@@ -56,7 +56,7 @@
 }
 
 body {
-  max-width: 660px;
+  max-width: 720px;
   margin: 0 auto;
   padding: 5rem 1.5rem 3rem;
   background: var(--ctp-base);
@@ -267,7 +267,7 @@ pre code.hljs {
      post stays centered */
   body:has(.sidenote) {
     position: relative;
-    max-width: calc(660px + 17.5rem);
+    max-width: calc(720px + 17.5rem);
     padding-right: calc(1.5rem + 17.5rem);
   }
 
