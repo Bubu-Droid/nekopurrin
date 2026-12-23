@@ -64,7 +64,7 @@ body {
   font:
     1.125rem/1.75 Literata,
     serif;
-  counter-reset: sidenote;
+  counter-reset: sidemark sidenote;
 }
 
 h1,
@@ -231,15 +231,16 @@ pre code.hljs {
   color: var(--ctp-overlay1);
 }
 
-/* sidenotes: below the sidemark's line, or beside it on wide screens */
+/* sidenotes: below the sidemark's line, or beside it on wide screens.
+   marks and notes are numbered independently: the k-th note goes with
+   the k-th mark, whatever order they appear in */
 
 .sidemark {
-  counter-increment: sidenote;
+  counter-increment: sidemark;
 }
 
 .sidemark::after,
 .sidenote::before {
-  content: counter(sidenote);
   font:
     600 0.7em "JetBrains Mono",
     monospace;
@@ -247,18 +248,21 @@ pre code.hljs {
 }
 
 .sidemark::after {
+  content: counter(sidemark);
   position: relative;
   top: -0.6em;
   margin-left: 0.1em;
 }
 
 .sidenote::before {
+  content: counter(sidenote);
   position: relative;
   top: -0.6em;
   margin-right: 0.5em;
 }
 
 .sidenote {
+  counter-increment: sidenote;
   display: block;
   margin: 0.6rem 0 1rem;
   padding: 0.5rem 0.9rem;
