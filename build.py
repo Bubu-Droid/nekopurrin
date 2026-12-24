@@ -130,7 +130,7 @@ CARD_BASE, CARD_TEXT, CARD_SUBTEXT, CARD_RULE = (
     "#313244",
 )
 # bump after changing how cards look, so build.py draws every card again
-CARD_DESIGN = 1
+CARD_DESIGN = 2
 # the PNG text chunk holding a fingerprint of what the card shows
 CARD_KEY = "nekopurrin-card"
 
@@ -578,12 +578,12 @@ def draw_card(title: str, meta: str, description: str = "") -> Image.Image:
     if description:
         # it starts a gap below the title and gets the lines that fit above
         # the rule, at most three
-        body = card_font("Literata.ttf", 30, 30, 400)
+        body = card_font("Literata.ttf", 36, 36, 400)
         first = top + (len(lines) - 1) * line_height + 92
-        count = min(3, int((rule - 40 - first) // 45) + 1)
+        count = min(3, int((rule - 40 - first) // 52) + 1)
         wrapped = clip(wrap(description, body, inner), count, body, inner)
         for i, line in enumerate(wrapped):
-            xy = (CARD_MARGIN, first + i * 45)
+            xy = (CARD_MARGIN, first + i * 52)
             draw.text(xy, line, font=body, fill=CARD_SUBTEXT, anchor="ls")
     ends = [(CARD_MARGIN, rule), (width - CARD_MARGIN, rule)]
     draw.line(ends, fill=CARD_RULE, width=2)
