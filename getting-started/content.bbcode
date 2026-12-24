@@ -5,7 +5,7 @@ This blog is a template. Every page is plain HTML, CSS, and a little JavaScript,
 [h2]What you need[/h2]
 
 [list]
-[*][url link=https://docs.astral.sh/uv/]uv[/url] installs bloops and prek and runs the build script with a suitable Python.[/*]
+[*][url link=https://docs.astral.sh/uv/]uv[/url] installs bloops and prek and runs the build script with a suitable Python and [url link=https://python-pillow.org/]Pillow[/url], which it uses to draw link-embed cards.[/*]
 [*][url link=https://git-scm.com/]Git[/url] keeps track of the blog, and a host for static sites serves it. The template comes set up for [url link=https://vercel.com/]Vercel[/url].[/*]
 [*][url link=https://asymptote.sourceforge.io/]Asymptote[/url] is needed only if your posts draw diagrams. Bloops calls [code mode=inline]asy[/code] to compile them to SVG.[/*]
 [/list]
@@ -17,7 +17,7 @@ uv tool install bloops
 uv tool install prek
 
 # or, without uv (needs Python 3.12+)
-pip install bloops prek
+pip install bloops prek pillow
 [/code]
 
 Either way, you then have the [code mode=inline]bloops[/code] and [code mode=inline]prek[/code] commands used below.
@@ -59,6 +59,7 @@ your-blog/
 ├── post.js             theme toggle, sidenotes
 ├── favicon.svg         the blog's icon
 ├── favicon.ico         icon for older browsers
+├── fonts/              fonts for the cards
 ├── posts.json          slug, date, excerpt
 ├── build.py            lists posts on index.html
 ├── prek.toml           the pre-push hook
@@ -71,7 +72,8 @@ your-blog/
     └── static/
         ├── style.css   imports ../../post.css
         ├── script.js   loads ../../post.js
-        └── diagram.svg Asymptote diagrams
+        ├── diagram.svg Asymptote diagrams
+        └── card.png    link-embed card
 [/code]
 
 Each post's [code mode=inline]static/style.css[/code] imports the root [code mode=inline]post.css[/code] with an [code mode=inline]@import[/code] statement, and its [code mode=inline]static/script.js[/code] loads the root [code mode=inline]post.js[/code], so changing the look of every post means editing one file. The [code mode=inline]post.css[/code] and [code mode=inline]post.js[/code] here are copies of bloops's own [code mode=inline]static/style.css[/code] and [code mode=inline]static/script.js[/code]; copy them over again to pick up a newer bloops style.
@@ -108,10 +110,10 @@ Then run the build script:
 
 [code lang=bash]
 uv run build.py   # uv picks the Python
-python3 build.py  # needs Python 3.12+
+python3 build.py  # needs Python 3.12+ and Pillow
 [/code]
 
-It writes the post list on the home page with each post's reading time, copies every post's title from its heading into [code mode=inline]posts.json[/code], sets each post's browser-tab title and favicon, which bloops leaves as placeholders, ends every page with the credits footer, and writes [code mode=inline]sitemap.xml[/code], described under Search engines. Run it again after every bloops build. If an entry is wrong, for example a missing excerpt, a date that does not exist, or a slug with no built page, it stops and says which entry and what is wrong.
+It writes the post list on the home page with each post's reading time, copies every post's title from its heading into [code mode=inline]posts.json[/code], sets each post's browser-tab title and favicon, which bloops leaves as placeholders, draws each post's link-embed card, described under Link embeds, ends every page with the credits footer, and writes [code mode=inline]sitemap.xml[/code], described under Search engines. Run it again after every bloops build. If an entry is wrong, for example a missing excerpt, a date that does not exist, or a slug with no built page, it stops and says which entry and what is wrong.
 
 When bloops itself is updated, its page template may change too, and pages built with the old version fall behind. Rebuild every post from its [code mode=inline]content.bbcode[/code] in one go:
 
@@ -147,19 +149,29 @@ Then open [url link=http://localhost:8000]localhost:8000[/url]. Posts are served
 prek install
 [/code]
 
-Before every push, it reruns the build script in check mode. If the post list or a title was out of date, the script fixes it and the push stops, so you can commit the result and push again.
+Before every push, it reruns the build script in check mode. If the post list, a title, or a card was out of date, the script fixes it and the push stops, so you can commit the result and push again.
 
-The check runs in a Python environment prek sets up itself, so it works even when the system Python is older than 3.12.
+The check runs in a Python environment prek sets up itself, with Pillow installed, so it works even when the system Python is older than 3.12.
 
 [h2]Publishing[/h2]
 
-Import the repository on Vercel. There is no build step and no framework preset to pick: the files are served as they are, and every push to the main branch deploys. The sources, the build script, and the hook configuration are listed in [code mode=inline].vercelignore[/code], so only the pages, styles, scripts, and diagrams are uploaded. Any other static host works too; it only needs to serve [code mode=inline]my-post/index.html[/code] at [code mode=inline]/my-post/[/code], and [code mode=inline]404.html[/code] for any address that does not exist. Vercel does the latter on its own; on other hosts, it may need a setting. The local server from Previewing the whole site does not use it, so open [code mode=inline]/404.html[/code] there to see the page.
+Import the repository on Vercel. There is no build step and no framework preset to pick: the files are served as they are, and every push to the main branch deploys. The sources, the build script, its fonts, and the hook configuration are listed in [code mode=inline].vercelignore[/code], so only the pages, styles, scripts, diagrams, and cards are uploaded. Any other static host works too; it only needs to serve [code mode=inline]my-post/index.html[/code] at [code mode=inline]/my-post/[/code], and [code mode=inline]404.html[/code] for any address that does not exist. Vercel does the latter on its own; on other hosts, it may need a setting. The local server from Previewing the whole site does not use it, so open [code mode=inline]/404.html[/code] there to see the page.
 
 [list type=ol]
 [*]Build the post with bloops.[/*]
 [*]Add it to [code mode=inline]posts.json[/code] and run the build script.[/*]
 [*]Commit and push.[/*]
 [/list]
+
+[h2]Link embeds[/h2]
+
+When a post's link is shared in a chat app or on social media, the site it is shared on shows a preview: the post's title, its excerpt, and a picture. The build script draws that picture for every post, a card with the title, the date, the reading time, and the blog's domain, and saves it as [code mode=inline]static/card.png[/code] in the post's folder. It also adds the tags these sites read to every post page.
+
+The domain is [code mode=inline]SITE_URL[/code] without its [code mode=inline]https://[/code], and the cards are drawn with the fonts in [code mode=inline]fonts/[/code], the same as the site's. A card is drawn again whenever what it shows changes, such as the title or the reading time, so it never needs editing by hand.
+
+To change how the cards look, edit the [code mode=inline]CARD[/code] settings near the top of [code mode=inline]build.py[/code] or the [code mode=inline]draw_card[/code] function, then add one to [code mode=inline]CARD_DESIGN[/code] so the script draws every card again.
+
+Sites keep their own copy of a preview for a while, so a changed card can take some time to show up on a link that was shared before.
 
 [h2]Search engines[/h2]
 
