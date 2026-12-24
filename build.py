@@ -1,14 +1,14 @@
 # /// script
 # requires-python = ">=3.12"
-# dependencies = []
+# dependencies = ["pillow"]
 # ///
 """Render posts.json into the post list in index.html and into sitemap.xml.
 
 Also takes each post's title from the first <h1> on its page and writes it
 into posts.json and the page's <title>, points each post page at the
-blog's favicon, and ends every page with the credits footer. Run after
-building or editing a post with bloops:
-uv run build.py  (or python3 build.py, with Python 3.12+)
+blog's favicon, draws each post's link-embed card, and ends every page with
+the credits footer. Run after building or editing a post with bloops:
+uv run build.py  (or python3 build.py, with Python 3.12+ and Pillow)
 
 With --check (used by the pre-push hook), fail if anything had to be updated.
 With --rebuild, first build every post's page again from its content.bbcode
@@ -17,6 +17,7 @@ such as BLOOPS="uv run --project ../bloops bloops".
 """
 
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -28,6 +29,15 @@ from html import escape
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import TypedDict, cast, final, override
+
+try:
+    from PIL import Image, ImageDraw, ImageFont
+    from PIL.PngImagePlugin import PngInfo
+except ImportError:
+    raise SystemExit(
+        "build.py needs Pillow: run it with 'uv run build.py', or install"
+        + " Pillow with 'pip install pillow'"
+    ) from None
 
 ROOT = Path(__file__).parent
 WORDS_PER_MINUTE = 200
@@ -65,6 +75,24 @@ DEMO_URL = "https://nekopurrin.vercel.app"
 TEMPLATE_REPO = re.compile(
     r"[:/]Bubu-Droid/nekopurrin(\.git)?/?$", re.IGNORECASE
 )
+
+# each post's link-embed card, the image shown when its link is shared
+CARD = "static/card.png"  # in the post's folder
+CARD_SIZE = 1200, 630
+CARD_MARGIN = 88
+CARD_TITLE_TOP = 136  # where the capitals of the title's first line start
+FONTS = ROOT / "fonts"
+# catppuccin mocha, as in post.css: base, text, subtext0, and surface0
+CARD_BASE, CARD_TEXT, CARD_SUBTEXT, CARD_RULE = (
+    "#1e1e2e",
+    "#cdd6f4",
+    "#a6adc8",
+    "#313244",
+)
+# bump after changing how cards look, so build.py draws every card again
+CARD_DESIGN = 1
+# the PNG text chunk holding a fingerprint of what the card shows
+CARD_KEY = "nekopurrin-card"
 
 
 class Post(TypedDict):
@@ -312,6 +340,118 @@ def render_sitemap(posts: list[tuple[Post, PostText]]) -> str:
     )
 
 
+def card_font(name: str, size: int, *axes: float) -> ImageFont.FreeTypeFont:
+    """Load a font from fonts/ at a size, setting its variable-font axes.
+
+    Raises:
+        SystemExit: If the font is missing.
+    """
+    path = FONTS / name
+    if not path.is_file():
+        raise SystemExit(f"fonts/{name} is missing; cards are drawn with it")
+    font = ImageFont.truetype(path, size)
+    font.set_variation_by_axes(list(axes))
+    return font
+
+
+def ellipsize(
+    line: str, font: ImageFont.FreeTypeFont, width: int, *, words: bool
+) -> str:
+    """Shorten line to fit in width, ending it with an ellipsis if cut.
+
+    With words, cut between words where possible; otherwise, anywhere.
+    """
+    if font.getlength(line) <= width:
+        return line
+    if words:
+        kept = line.split()
+        while len(kept) > 1 and font.getlength(" ".join(kept) + "…") > width:
+            _ = kept.pop()
+        line = " ".join(kept)
+    while line and font.getlength(line + "…") > width:
+        line = line[:-1]
+    return line.rstrip() + "…"
+
+
+def wrap(text: str, font: ImageFont.FreeTypeFont, width: int) -> list[str]:
+    """Break text into lines no wider than width, between words."""
+    lines = [""]
+    for word in text.split():
+        line = f"{lines[-1]} {word}".lstrip()
+        if lines[-1] and font.getlength(line) > width:
+            lines.append(word)
+        else:
+            lines[-1] = line
+    return lines
+
+
+def wrap_title(
+    title: str, width: int
+) -> tuple[ImageFont.FreeTypeFont, list[str]]:
+    """Fit the title onto at most three lines, shrinking it if needed.
+
+    A title still too long at the smallest size is cut with an ellipsis.
+    """
+    size = 84
+    while True:
+        # Literata's optical size axis stops at 72
+        font = card_font("Literata-Italic.ttf", size, min(size, 72), 400)
+        lines = wrap(title, font, width)
+        fits = all(font.getlength(line) <= width for line in lines)
+        if (len(lines) <= 3 and fits) or size <= 48:
+            break
+        size -= 4
+    lines = [*lines[:2], " ".join(lines[2:])] if len(lines) > 3 else lines
+    return font, [ellipsize(line, font, width, words=True) for line in lines]
+
+
+def draw_card(title: str, meta: str) -> Image.Image:
+    """Draw a card: the title at the top, and meta under a rule at the foot."""
+    width, height = CARD_SIZE
+    card = Image.new("RGB", CARD_SIZE, CARD_BASE)
+    draw = ImageDraw.Draw(card)
+    font, lines = wrap_title(title, width - 2 * CARD_MARGIN)
+    # lines are placed by their baseline, one cap height below their top
+    top = CARD_TITLE_TOP - font.getbbox("H", anchor="ls")[1]
+    line_height = round(font.size * 1.22)
+    for i, line in enumerate(lines):
+        xy = (CARD_MARGIN, top + i * line_height)
+        draw.text(xy, line, font=font, fill=CARD_TEXT, anchor="ls")
+    rule = height - CARD_MARGIN - 46
+    ends = [(CARD_MARGIN, rule), (width - CARD_MARGIN, rule)]
+    draw.line(ends, fill=CARD_RULE, width=2)
+    small = card_font("JetBrainsMono.ttf", 26, 400)
+    meta = ellipsize(meta, small, width - 2 * CARD_MARGIN, words=False)
+    xy = (CARD_MARGIN, height - CARD_MARGIN - 18)
+    draw.text(xy, meta, font=small, fill=CARD_SUBTEXT)
+    return card
+
+
+def update_card(post: Post, page: PostText) -> bool:
+    """Draw the post's card unless it is current; return whether it changed.
+
+    A card is current when the fingerprint stored in it matches what it
+    would show, so a newer Pillow drawing slightly different pixels does not
+    count as a change.
+    """
+    domain = SITE_URL.rstrip("/").split("://", 1)[1]
+    meta = f"{post['date']} · {reading_minutes(page)} min · {domain}"
+    shown = json.dumps([CARD_DESIGN, post["title"], meta])
+    fingerprint = hashlib.sha256(shown.encode()).hexdigest()
+    path = ROOT / post["slug"] / CARD
+    try:
+        with Image.open(path) as old:
+            if old.info.get(CARD_KEY) == fingerprint:
+                return False
+    except OSError:  # missing or unreadable, so drawn again
+        pass
+    info = PngInfo()
+    info.add_text(CARD_KEY, fingerprint)
+    path.parent.mkdir(exist_ok=True)
+    draw_card(post["title"], meta).save(path, pnginfo=info, optimize=True)
+    return True
+
+
 def is_template_repo() -> bool:
     """Whether this is the template's own repository, not a copy of it."""
     try:
@@ -429,6 +569,9 @@ def main() -> None:
             posts_json + "\n", encoding="utf-8"
         )
         changed.append("posts.json")
+    for post, page in posts:
+        if update_card(post, page):
+            changed.append(f"{post['slug']}/{CARD}")
     for post, _ in posts:
         name = f"{post['slug']}/index.html"
         page = ROOT / name

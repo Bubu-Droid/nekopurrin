@@ -9,10 +9,11 @@ repo = "local"
 hooks = [
   {
     id = "build",
-    name = "build.py (post list and page titles are up to date)",
+    name = "build.py (post list, page titles, and cards are up to date)",
     entry = "python build.py --check",
     language = "python",
     language_version = ">=3.12",
+    additional_dependencies = ["pillow"],
     pass_filenames = false,
     always_run = true,
     stages = ["pre-push"]
