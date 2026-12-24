@@ -26,7 +26,7 @@ import re
 import shlex
 import subprocess
 from datetime import date
-from html import escape
+from html import escape, unescape
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import TypedDict, cast, final, override
@@ -51,6 +51,9 @@ BLOOPS = shlex.split(os.environ.get("BLOOPS", "bloops"))
 
 SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 TITLE = re.compile(r"<title>.*?</title>", re.DOTALL)
+# the home page's description, below the blog's name
+DESCRIPTION = re.compile(r'<p\s+class="description">(.*?)</p>', re.DOTALL)
+TAG = re.compile(r"<[^>]*>")
 ICON_LINK = re.compile(r'[ \t]*<link\s+rel="icon"[^>]*>\n?')
 # a post page's link-embed tags, written after its favicon links
 EMBED_TAG = re.compile(
@@ -81,8 +84,9 @@ TEMPLATE_REPO = re.compile(
     r"[:/]Bubu-Droid/nekopurrin(\.git)?/?$", re.IGNORECASE
 )
 
-# each post's link-embed card, the image shown when its link is shared
-CARD = "static/card.png"  # in the post's folder
+# the link-embed cards, the images shown when a link to the blog is shared
+CARD = "static/card.png"  # in each post's folder
+HOME_CARD = "card.png"  # the home page's, at the root
 CARD_SIZE = 1200, 630
 CARD_MARGIN = 88
 CARD_TITLE_TOP = 136  # where the capitals of the title's first line start
@@ -420,9 +424,9 @@ def wrap(text: str, font: ImageFont.FreeTypeFont, width: int) -> list[str]:
 
 
 def wrap_title(
-    title: str, width: int
+    title: str, width: int, most: int
 ) -> tuple[ImageFont.FreeTypeFont, list[str]]:
-    """Fit the title onto at most three lines, shrinking it if needed.
+    """Fit the title onto at most most lines, shrinking it if needed.
 
     A title still too long at the smallest size is cut with an ellipsis.
     """
@@ -432,19 +436,31 @@ def wrap_title(
         font = card_font("Literata-Italic.ttf", size, min(size, 72), 400)
         lines = wrap(title, font, width)
         fits = all(font.getlength(line) <= width for line in lines)
-        if (len(lines) <= 3 and fits) or size <= 48:
+        if (len(lines) <= most and fits) or size <= 48:
             break
         size -= 4
-    lines = [*lines[:2], " ".join(lines[2:])] if len(lines) > 3 else lines
-    return font, [ellipsize(line, font, width, words=True) for line in lines]
+    return font, clip(lines, most, font, width)
 
 
-def draw_card(title: str, meta: str) -> Image.Image:
-    """Draw a card: the title at the top, and meta under a rule at the foot."""
+def clip(
+    lines: list[str], count: int, font: ImageFont.FreeTypeFont, width: int
+) -> list[str]:
+    """Keep at most count lines, cutting the last one with an ellipsis."""
+    if count <= 0:
+        return []
+    if len(lines) > count:
+        lines = [*lines[: count - 1], " ".join(lines[count - 1 :])]
+    return [ellipsize(line, font, width, words=True) for line in lines]
+
+
+def draw_card(title: str, meta: str, description: str = "") -> Image.Image:
+    """Draw a card: the title, any description, and meta at the foot."""
     width, height = CARD_SIZE
+    inner = width - 2 * CARD_MARGIN
     card = Image.new("RGB", CARD_SIZE, CARD_BASE)
     draw = ImageDraw.Draw(card)
-    font, lines = wrap_title(title, width - 2 * CARD_MARGIN)
+    # a title with a description below it leaves it room
+    font, lines = wrap_title(title, inner, 2 if description else 3)
     # lines are placed by their baseline, one cap height below their top
     top = CARD_TITLE_TOP - font.getbbox("H", anchor="ls")[1]
     line_height = round(font.size * 1.22)
@@ -452,26 +468,36 @@ def draw_card(title: str, meta: str) -> Image.Image:
         xy = (CARD_MARGIN, top + i * line_height)
         draw.text(xy, line, font=font, fill=CARD_TEXT, anchor="ls")
     rule = height - CARD_MARGIN - 46
+    if description:
+        # it starts a gap below the title and gets the lines that fit above
+        # the rule, at most three
+        body = card_font("Literata.ttf", 30, 30, 400)
+        first = top + (len(lines) - 1) * line_height + 92
+        count = min(3, int((rule - 40 - first) // 45) + 1)
+        wrapped = clip(wrap(description, body, inner), count, body, inner)
+        for i, line in enumerate(wrapped):
+            xy = (CARD_MARGIN, first + i * 45)
+            draw.text(xy, line, font=body, fill=CARD_SUBTEXT, anchor="ls")
     ends = [(CARD_MARGIN, rule), (width - CARD_MARGIN, rule)]
     draw.line(ends, fill=CARD_RULE, width=2)
     small = card_font("JetBrainsMono.ttf", 26, 400)
-    meta = ellipsize(meta, small, width - 2 * CARD_MARGIN, words=False)
+    meta = ellipsize(meta, small, inner, words=False)
     xy = (CARD_MARGIN, height - CARD_MARGIN - 18)
     draw.text(xy, meta, font=small, fill=CARD_SUBTEXT)
     return card
 
 
-def update_card(post: Post, page: PostText) -> bool:
-    """Draw the post's card unless it is current; return whether it changed.
+def write_card(
+    path: Path, title: str, meta: str, description: str = ""
+) -> bool:
+    """Draw a card to path unless it is current; return whether it changed.
 
     A card is current when the fingerprint stored in it matches what it
     would show, so a newer Pillow drawing slightly different pixels does not
     count as a change.
     """
-    meta = f"{post['date']} · {reading_minutes(page)} min · {site_domain()}"
-    shown = json.dumps([CARD_DESIGN, post["title"], meta])
+    shown = json.dumps([CARD_DESIGN, title, description, meta])
     fingerprint = hashlib.sha256(shown.encode()).hexdigest()
-    path = ROOT / post["slug"] / CARD
     try:
         with Image.open(path) as old:
             if old.info.get(CARD_KEY) == fingerprint:
@@ -481,8 +507,43 @@ def update_card(post: Post, page: PostText) -> bool:
     info = PngInfo()
     info.add_text(CARD_KEY, fingerprint)
     path.parent.mkdir(exist_ok=True)
-    draw_card(post["title"], meta).save(path, pnginfo=info, optimize=True)
+    card = draw_card(title, meta, description)
+    card.save(path, pnginfo=info, optimize=True)
     return True
+
+
+def update_card(post: Post, page: PostText) -> bool:
+    """Draw the post's card unless it is current; return whether it changed."""
+    meta = f"{post['date']} · {reading_minutes(page)} min · {site_domain()}"
+    return write_card(ROOT / post["slug"] / CARD, post["title"], meta)
+
+
+def home_text(html: str) -> tuple[str, str]:
+    """Read the blog's name and description from the home page.
+
+    The name is the page's <h1>, and the description its
+    <p class="description">, or "" if it has none.
+
+    Raises:
+        SystemExit: If the home page has no <h1>.
+    """
+    page = PostText()
+    page.feed(html)
+    if not page.title:
+        raise SystemExit("index.html has no <h1> with the blog's name")
+    match = DESCRIPTION.search(html)
+    description = unescape(TAG.sub("", match[1])) if match else ""
+    return page.title, " ".join(description.split())
+
+
+def update_home_card(html: str, posts: int) -> bool:
+    """Draw the home page's card unless it is current; return if it changed.
+
+    It shows the blog's name and description, and the number of posts.
+    """
+    name, description = home_text(html)
+    meta = f"{posts} post{'' if posts == 1 else 's'} · {site_domain()}"
+    return write_card(ROOT / HOME_CARD, name, meta, description)
 
 
 def is_template_repo() -> bool:
@@ -613,6 +674,8 @@ def main() -> None:
             changed.append(name)
     index = ROOT / "index.html"
     html = index.read_text(encoding="utf-8")
+    if update_home_card(html, len(posts)):
+        changed.append(HOME_CARD)
     if write_if_changed(index, html, with_post_list(html, posts)):
         changed.append("index.html")
     print(f"index.html: {len(posts)} post(s)")
