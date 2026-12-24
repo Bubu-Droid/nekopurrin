@@ -197,7 +197,7 @@ Then run the build script:
 <pre><code class="language-bash">uv run build.py   # uv picks the Python
 python3 build.py  # needs Python 3.12+ and Pillow</code></pre>
 
-It writes the post list on the home page with each post's reading time, copies every post's title from its heading into <code>posts.json</code>, sets each post's browser-tab title and favicon, which bloops leaves as placeholders, draws the link-embed cards, described under Link embeds, ends every page with the credits footer, and writes <code>sitemap.xml</code>, described under Search engines. Run it again after every bloops build. If an entry is wrong, for example a missing excerpt, a date that does not exist, or a slug with no built page, it stops and says which entry and what is wrong.
+It writes the post list on the home page with each post's reading time, copies every post's title from its heading into <code>posts.json</code>, sets each post's browser-tab title and favicon, which bloops leaves as placeholders, puts each post's date below its title and a link back to the home page above it, draws the link-embed cards, described under Link embeds, ends every page with the credits footer, and writes <code>sitemap.xml</code>, described under Search engines. Run it again after every bloops build. If an entry is wrong, for example a missing excerpt, a date that does not exist, or a slug with no built page, it stops and says which entry and what is wrong.
 
 When bloops itself is updated, its page template may change too, and pages built with the old version fall behind. Rebuild every post from its <code>content.bbcode</code> in one go:
 
