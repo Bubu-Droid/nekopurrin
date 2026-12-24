@@ -18,8 +18,9 @@ server.
   theorem boxes, and sidenotes
 - A home page post list with dates, reading times, and excerpts, generated
   from `posts.json`
-- A link-embed card for every post, drawn by `build.py` with the post's title,
-  date, reading time, and the blog's domain, so shared links show a preview
+- Link-embed cards for the home page and every post, drawn by `build.py` with
+  the blog's name and description or the post's title, date, and reading time,
+  so shared links show a preview
 - A pre-push git hook that checks the post list, page titles, and cards are up
   to date
 - A purring Catppuccin cat as the favicon, easy to swap for your own
