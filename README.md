@@ -18,7 +18,10 @@ server.
   theorem boxes, and sidenotes
 - A home page post list with dates, reading times, and excerpts, generated
   from `posts.json`
-- A pre-push git hook that checks the post list and page titles are up to date
+- A link-embed card for every post, drawn by `build.py` with the post's title,
+  date, reading time, and the blog's domain, so shared links show a preview
+- A pre-push git hook that checks the post list, page titles, and cards are up
+  to date
 - A purring Catppuccin cat as the favicon, easy to swap for your own
 - A footer on every page crediting bloops and this template
 - A `sitemap.xml` for search engines, built from the blog's address in
@@ -39,7 +42,7 @@ server.
 
    ```bash
    uv tool install bloops
-   uv tool install prek   # or: pip install bloops prek
+   uv tool install prek   # or: pip install bloops prek pillow
    prek install
    ```
 
@@ -64,7 +67,7 @@ server.
    ```
 
    ```bash
-   uv run build.py   # or: python3 build.py, with Python 3.12+
+   uv run build.py   # or: python3 build.py, with Python 3.12+ and Pillow
    ```
 
 5. Preview the whole site by running `python3 -m http.server` from the blog's
