@@ -18,6 +18,7 @@ server.
   theorem boxes, and sidenotes
 - A home page post list with dates, reading times, and excerpts, generated
   from `posts.json`
+- Post pages with their date below the title and a link back to the home page
 - Link-embed cards for the home page and every post, drawn by `build.py` with
   the blog's name and description or the post's title, date, and reading time,
   so shared links show a preview
