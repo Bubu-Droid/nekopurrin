@@ -32,6 +32,7 @@ from typing import TypedDict, cast, final, override
 ROOT = Path(__file__).parent
 WORDS_PER_MINUTE = 200
 START, END = "<!-- posts:start -->", "<!-- posts:end -->"
+POST_LIST = re.compile(re.escape(START) + ".*?" + re.escape(END), re.DOTALL)
 # keeps prettier from reformatting the list, which build.py owns
 IGNORE = "<!-- prettier-ignore -->"
 
@@ -232,24 +233,24 @@ def with_credits(html: str, where: str) -> str:
     return html[:line_start] + CREDITS + html[line_start:]
 
 
-def update_page(post: Post) -> bool:
+def edit_page(post: Post, html: str) -> str:
     """Set the post page's <title>, favicon links, and credits footer.
 
     Bloops writes its own title and favicon, and no footer.
+
+    Raises:
+        SystemExit: If the page has no <title>, favicon link, or </body>.
     """
-    page = ROOT / post["slug"] / "index.html"
-    html = page.read_text(encoding="utf-8")
+    where = f"{post['slug']}/index.html"
     title = f"<title>{escape(post['title'])}</title>"
-    new_html, found = TITLE.subn(lambda _: title, html, count=1)
+    html, found = TITLE.subn(lambda _: title, html, count=1)
     if not found:
-        raise SystemExit(f"{post['slug']}/index.html has no <title>")
+        raise SystemExit(f"{where} has no <title>")
     # the blog's links go where the first icon link was; the rest are dropped
-    before, *after = ICON_LINK.split(new_html)
+    before, *after = ICON_LINK.split(html)
     if not after:
-        raise SystemExit(f"{post['slug']}/index.html has no favicon link")
-    new_html = before + ICON_LINKS + "".join(after)
-    new_html = with_credits(new_html, f"{post['slug']}/index.html")
-    return write_if_changed(page, html, new_html)
+        raise SystemExit(f"{where} has no favicon link")
+    return with_credits(before + ICON_LINKS + "".join(after), where)
 
 
 def render_post(post: Post, page: PostText) -> str:
@@ -271,6 +272,20 @@ def render(posts: list[tuple[Post, PostText]]) -> str:
     newest_first = sorted(posts, key=lambda p: p[0]["date"], reverse=True)
     items = "\n".join(render_post(post, page) for post, page in newest_first)
     return f'<ul class="posts">\n{items}\n      </ul>'
+
+
+def with_post_list(html: str, posts: list[tuple[Post, PostText]]) -> str:
+    """Put the post list between the home page's markers, and add credits.
+
+    Raises:
+        SystemExit: If the page is missing the markers or </body>.
+    """
+    block = f"{START}\n      {IGNORE}\n      {render(posts)}\n      {END}"
+    # a function, so TeX backslashes in the block aren't read as escapes
+    html, found = POST_LIST.subn(lambda _: block, html)
+    if not found:
+        raise SystemExit(f"index.html is missing the {START} / {END} markers")
+    return with_credits(html, "index.html")
 
 
 def render_sitemap(posts: list[tuple[Post, PostText]]) -> str:
@@ -414,18 +429,15 @@ def main() -> None:
             posts_json + "\n", encoding="utf-8"
         )
         changed.append("posts.json")
-    changed += [
-        f"{post['slug']}/index.html" for post, _ in posts if update_page(post)
-    ]
+    for post, _ in posts:
+        name = f"{post['slug']}/index.html"
+        page = ROOT / name
+        html = page.read_text(encoding="utf-8")
+        if write_if_changed(page, html, edit_page(post, html)):
+            changed.append(name)
     index = ROOT / "index.html"
     html = index.read_text(encoding="utf-8")
-    pattern = re.compile(re.escape(START) + ".*?" + re.escape(END), re.DOTALL)
-    if not pattern.search(html):
-        raise SystemExit(f"index.html is missing the {START} / {END} markers")
-    block = f"{START}\n      {IGNORE}\n      {render(posts)}\n      {END}"
-    # a function, so TeX backslashes in the block aren't read as escapes
-    new_html = with_credits(pattern.sub(lambda _: block, html), "index.html")
-    if write_if_changed(index, html, new_html):
+    if write_if_changed(index, html, with_post_list(html, posts)):
         changed.append("index.html")
     print(f"index.html: {len(posts)} post(s)")
     not_found = ROOT / "404.html"
