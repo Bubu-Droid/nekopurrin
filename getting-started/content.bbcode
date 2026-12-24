@@ -26,7 +26,7 @@ Either way, you then have the [code mode=inline]bloops[/code] and [code mode=inl
 
 [list type=ol]
 [*]Create a repository from this template and clone it.[/*]
-[*]Replace [code mode=inline]Your Blog Name[/code] in [code mode=inline]index.html[/code]. It appears twice: in the page title and in the heading. Replace the placeholder description below the heading, too.[/*]
+[*]Replace [code mode=inline]Your Blog Name[/code] in [code mode=inline]index.html[/code]. It appears twice: in the page title and in the heading. Replace the placeholder description below the heading, too. The heading and the description also go on the home page's link-embed card, described under Link embeds.[/*]
 [*]Set [code mode=inline]SITE_URL[/code] near the top of [code mode=inline]build.py[/code] to the address the blog will be served at, such as [code mode=inline]https://my-blog.vercel.app[/code]. It starts as the address of this template's demo, and the build script stops until you change it.[/*]
 [*]Set the [code mode=inline]Sitemap:[/code] line of [code mode=inline]robots.txt[/code] to the same address followed by [code mode=inline]/sitemap.xml[/code], such as [code mode=inline]Sitemap: https://my-blog.vercel.app/sitemap.xml[/code]. The build script stops until it matches [code mode=inline]SITE_URL[/code]. Both are described under Search engines.[/*]
 [*]Replace the favicon with your own, described below.[/*]
@@ -64,6 +64,7 @@ your-blog/
 ├── build.py            lists posts on index.html
 ├── prek.toml           the pre-push hook
 ├── sitemap.xml         written by build.py
+├── card.png            home page's link-embed card
 ├── robots.txt          points crawlers at it
 ├── vercel.json         URLs and security headers
 └── my-post/
@@ -113,7 +114,7 @@ uv run build.py   # uv picks the Python
 python3 build.py  # needs Python 3.12+ and Pillow
 [/code]
 
-It writes the post list on the home page with each post's reading time, copies every post's title from its heading into [code mode=inline]posts.json[/code], sets each post's browser-tab title and favicon, which bloops leaves as placeholders, draws each post's link-embed card, described under Link embeds, ends every page with the credits footer, and writes [code mode=inline]sitemap.xml[/code], described under Search engines. Run it again after every bloops build. If an entry is wrong, for example a missing excerpt, a date that does not exist, or a slug with no built page, it stops and says which entry and what is wrong.
+It writes the post list on the home page with each post's reading time, copies every post's title from its heading into [code mode=inline]posts.json[/code], sets each post's browser-tab title and favicon, which bloops leaves as placeholders, draws the link-embed cards, described under Link embeds, ends every page with the credits footer, and writes [code mode=inline]sitemap.xml[/code], described under Search engines. Run it again after every bloops build. If an entry is wrong, for example a missing excerpt, a date that does not exist, or a slug with no built page, it stops and says which entry and what is wrong.
 
 When bloops itself is updated, its page template may change too, and pages built with the old version fall behind. Rebuild every post from its [code mode=inline]content.bbcode[/code] in one go:
 
@@ -165,9 +166,14 @@ Import the repository on Vercel. There is no build step and no framework preset 
 
 [h2]Link embeds[/h2]
 
-When a post's link is shared in a chat app or on social media, the site it is shared on shows a preview: the post's title, its excerpt, and a picture. The build script draws that picture for every post, a card with the title, the date, the reading time, and the blog's domain, and saves it as [code mode=inline]static/card.png[/code] in the post's folder. It also adds the tags these sites read to every post page.
+When a link to the blog is shared in a chat app or on social media, the site it is shared on shows a preview: a title, a short description, and a picture. The build script draws that picture, a card, for the home page and for every post, and adds the tags these sites read to every page:
 
-The domain is [code mode=inline]SITE_URL[/code] without its [code mode=inline]https://[/code], and the cards are drawn with the fonts in [code mode=inline]fonts/[/code], the same as the site's. A card is drawn again whenever what it shows changes, such as the title or the reading time, so it never needs editing by hand.
+[list]
+[*]A post's card shows its title, date, reading time, and the blog's domain, and is saved as [code mode=inline]static/card.png[/code] in the post's folder. Its preview uses the excerpt from [code mode=inline]posts.json[/code].[/*]
+[*]The home page's card shows the blog's name and description, taken from the heading and the description below it in [code mode=inline]index.html[/code], with the number of posts and the domain. It is saved as [code mode=inline]card.png[/code] at the root, and its preview uses the same description.[/*]
+[/list]
+
+The domain is [code mode=inline]SITE_URL[/code] without its [code mode=inline]https://[/code], and the cards are drawn with the fonts in [code mode=inline]fonts/[/code], the same as the site's. A card is drawn again whenever what it shows changes, such as a title, the reading time, or the number of posts, so it never needs editing by hand.
 
 To change how the cards look, edit the [code mode=inline]CARD[/code] settings near the top of [code mode=inline]build.py[/code] or the [code mode=inline]draw_card[/code] function, then add one to [code mode=inline]CARD_DESIGN[/code] so the script draws every card again.
 
