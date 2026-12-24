@@ -6,9 +6,9 @@
 
 Also takes each post's title from the first <h1> on its page and writes it
 into posts.json and the page's <title>, points each post page at the
-blog's favicon, draws each post's link-embed card and adds the tags that
-show it, and ends every page with the credits footer. Run after building
-or editing a post with bloops:
+blog's favicon, draws link-embed cards for the home page and each post and
+adds the tags that show them, and ends every page with the credits footer.
+Run after building or editing a post with bloops:
 uv run build.py  (or python3 build.py, with Python 3.12+ and Pillow)
 
 With --check (used by the pre-push hook), fail if anything had to be updated.
@@ -275,26 +275,56 @@ def site_domain() -> str:
     return SITE_URL.rstrip("/").split("://", 1)[1]
 
 
-def embed_tags(post: Post) -> str:
-    """Render the tags that sites read to show a link to the post."""
-    url = f"{SITE_URL.rstrip('/')}/{post['slug']}/"
+def embed_tags(
+    kind: str, title: str, description: str, url: str, card: str
+) -> str:
+    """Render the tags that sites read to show a link to the page at url.
+
+    The kind is its Open Graph type, and card is its card's path below url.
+    A tag with an empty value, such as a missing description, is left out.
+    """
     width, height = CARD_SIZE
     tags = [
-        ("property", "og:type", "article"),
+        ("property", "og:type", kind),
         ("property", "og:site_name", site_domain()),
-        ("property", "og:title", post["title"]),
-        ("property", "og:description", post["excerpt"]),
+        ("property", "og:title", title),
+        ("property", "og:description", description),
         ("property", "og:url", url),
-        ("property", "og:image", url + CARD),
+        ("property", "og:image", url + card),
         ("property", "og:image:width", str(width)),
         ("property", "og:image:height", str(height)),
-        ("property", "og:image:alt", post["title"]),
+        ("property", "og:image:alt", title),
         ("name", "twitter:card", "summary_large_image"),
     ]
     return "".join(
-        f'    <meta {attr}="{key}" content="{escape(value)}" />\n'
+        meta_tag(attr, key, escape(value))
         for attr, key, value in tags
+        if value
     )
+
+
+def meta_tag(attr: str, key: str, content: str) -> str:
+    """Render one <meta> tag, broken over lines as prettier would break it."""
+    line = f'    <meta {attr}="{key}" content="{content}" />\n'
+    if len(line) <= 81:  # 80 columns and the newline
+        return line
+    return (
+        f'    <meta\n      {attr}="{key}"\n      content="{content}"\n    />\n'
+    )
+
+
+def with_embed_tags(html: str, tags: str, where: str) -> str:
+    """Put tags after the page's last favicon link, replacing any old ones.
+
+    Raises:
+        SystemExit: If the page has no favicon link.
+    """
+    html = EMBED_TAG.sub("", html)
+    icons = list(ICON_LINK.finditer(html))
+    if not icons:
+        raise SystemExit(f"{where} has no favicon link")
+    end = icons[-1].end()
+    return html[:end] + tags + html[end:]
 
 
 def edit_page(post: Post, html: str) -> str:
@@ -310,13 +340,14 @@ def edit_page(post: Post, html: str) -> str:
     html, found = TITLE.subn(lambda _: title, html, count=1)
     if not found:
         raise SystemExit(f"{where} has no <title>")
-    # the blog's links and embed tags go where the first icon link was;
-    # the other icon links and any old embed tags are dropped
-    before, *after = ICON_LINK.split(EMBED_TAG.sub("", html))
+    # the blog's links go where the first icon link was; the rest are dropped
+    before, *after = ICON_LINK.split(html)
     if not after:
         raise SystemExit(f"{where} has no favicon link")
-    head = before + ICON_LINKS + embed_tags(post)
-    return with_credits(head + "".join(after), where)
+    html = before + ICON_LINKS + "".join(after)
+    url = f"{SITE_URL.rstrip('/')}/{post['slug']}/"
+    tags = embed_tags("article", post["title"], post["excerpt"], url, CARD)
+    return with_credits(with_embed_tags(html, tags, where), where)
 
 
 def render_post(post: Post, page: PostText) -> str:
@@ -340,18 +371,24 @@ def render(posts: list[tuple[Post, PostText]]) -> str:
     return f'<ul class="posts">\n{items}\n      </ul>'
 
 
-def with_post_list(html: str, posts: list[tuple[Post, PostText]]) -> str:
-    """Put the post list between the home page's markers, and add credits.
+def edit_home(html: str, posts: list[tuple[Post, PostText]]) -> str:
+    """Set the home page's post list, embed tags, and credits footer.
 
     Raises:
-        SystemExit: If the page is missing the markers or </body>.
+        SystemExit: If the page is missing the post list's markers, an
+            <h1>, a favicon link, or </body>.
     """
     block = f"{START}\n      {IGNORE}\n      {render(posts)}\n      {END}"
     # a function, so TeX backslashes in the block aren't read as escapes
     html, found = POST_LIST.subn(lambda _: block, html)
     if not found:
         raise SystemExit(f"index.html is missing the {START} / {END} markers")
-    return with_credits(html, "index.html")
+    name, description = home_text(html)
+    url = f"{SITE_URL.rstrip('/')}/"
+    tags = embed_tags("website", name, description, url, HOME_CARD)
+    return with_credits(
+        with_embed_tags(html, tags, "index.html"), "index.html"
+    )
 
 
 def render_sitemap(posts: list[tuple[Post, PostText]]) -> str:
@@ -676,7 +713,7 @@ def main() -> None:
     html = index.read_text(encoding="utf-8")
     if update_home_card(html, len(posts)):
         changed.append(HOME_CARD)
-    if write_if_changed(index, html, with_post_list(html, posts)):
+    if write_if_changed(index, html, edit_home(html, posts)):
         changed.append("index.html")
     print(f"index.html: {len(posts)} post(s)")
     not_found = ROOT / "404.html"
