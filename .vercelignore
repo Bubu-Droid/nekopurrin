@@ -1,5 +1,6 @@
 # sources and build tooling; only the generated html/css/js gets deployed
 build.py
+fonts/
 posts.json
 */content.bbcode
 */build/
