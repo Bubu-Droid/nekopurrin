@@ -51,6 +51,25 @@ BLOOPS = shlex.split(os.environ.get("BLOOPS", "bloops"))
 
 SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 TITLE = re.compile(r"<title>.*?</title>", re.DOTALL)
+# the post's date, below its title
+POST_DATE = re.compile(r'[ \t]*<p class="post-date">.*?</p>\n?', re.DOTALL)
+# month names for spelled-out dates, the same in every locale
+MONTHS = (
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+)
+# what build.py adds to a page, left out of its reading time
+NOT_READ = frozenset({"footer", "time"})
 # the home page's description, below the blog's name
 DESCRIPTION = re.compile(r'<p\s+class="description">(.*?)</p>', re.DOTALL)
 TAG = re.compile(r"<[^>]*>")
@@ -122,7 +141,7 @@ class PostText(HTMLParser):
         super().__init__()
         self.in_body = False
         self.in_title = False
-        self.in_footer = False
+        self.not_read = 0  # how many NOT_READ elements we are inside
         self.seen_title = False
         self.text: list[str] = []
         self.title_parts: list[str] = []
@@ -136,28 +155,28 @@ class PostText(HTMLParser):
     def handle_starttag(
         self, tag: str, attrs: list[tuple[str, str | None]]
     ) -> None:
-        """Track <body>, the credits footer, and the title."""
+        """Track <body>, what build.py adds, and the title."""
         if tag == "body":
             self.in_body = True
-        elif tag == "footer":
-            self.in_footer = True
+        elif tag in NOT_READ:
+            self.not_read += 1
         elif tag == "h1" and not self.seen_title:
             self.in_title = self.seen_title = True
 
     @override
     def handle_endtag(self, tag: str) -> None:
-        """Track leaving <body>, the credits footer, and the title."""
+        """Track leaving <body>, what build.py adds, and the title."""
         if tag == "body":
             self.in_body = False
-        elif tag == "footer":
-            self.in_footer = False
+        elif tag in NOT_READ:
+            self.not_read = max(0, self.not_read - 1)
         elif tag == "h1":
             self.in_title = False
 
     @override
     def handle_data(self, data: str) -> None:
-        """Collect the body text, minus the footer, and the title alone."""
-        if not self.in_body or self.in_footer:
+        """Collect the body text, minus build.py's, and the title alone."""
+        if not self.in_body or self.not_read:
             return
         self.text.append(data)
         if self.in_title:
@@ -327,10 +346,34 @@ def with_embed_tags(html: str, tags: str, where: str) -> str:
     return html[:end] + tags + html[end:]
 
 
-def edit_page(post: Post, html: str) -> str:
-    """Set the post page's <title>, favicon, embed tags, and credits footer.
+def spelled_date(day: str) -> str:
+    """Spell out a yyyy-mm-dd date, as in 'October 28, 2026'."""
+    when = date.fromisoformat(day)
+    return f"{MONTHS[when.month - 1]} {when.day}, {when.year}"
 
-    Bloops writes its own title and favicon, and no embed tags or footer.
+
+def with_date(html: str, day: str) -> str:
+    """Put the date below the page's first <h1>, replacing any old one.
+
+    A page with no <h1>, whose title comes from posts.json, gets no date.
+    """
+    html = POST_DATE.sub("", html)
+    title_end = html.find("</h1>")
+    if title_end < 0:
+        return html
+    title_end += len("</h1>")
+    spelled = spelled_date(day)
+    line = (
+        f'    <p class="post-date"><time datetime="{day}">{spelled}</time></p>'
+    )
+    return html[:title_end] + "\n" + line + html[title_end:]
+
+
+def edit_page(post: Post, html: str) -> str:
+    """Set the post page's <title> and favicon, and add build.py's parts.
+
+    Those are its embed tags, date, and credits footer. Bloops writes its
+    own title and favicon, and none of the rest.
 
     Raises:
         SystemExit: If the page has no <title>, favicon link, or </body>.
@@ -347,7 +390,8 @@ def edit_page(post: Post, html: str) -> str:
     html = before + ICON_LINKS + "".join(after)
     url = f"{SITE_URL.rstrip('/')}/{post['slug']}/"
     tags = embed_tags("article", post["title"], post["excerpt"], url, CARD)
-    return with_credits(with_embed_tags(html, tags, where), where)
+    html = with_date(with_embed_tags(html, tags, where), post["date"])
+    return with_credits(html, where)
 
 
 def render_post(post: Post, page: PostText) -> str:

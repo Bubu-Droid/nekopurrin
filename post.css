@@ -79,6 +79,19 @@ h1 {
   font-style: italic;
 }
 
+/* the post's date, below its title (written by build.py) */
+
+h1:has(+ .post-date) {
+  margin-bottom: 0.75rem;
+}
+
+.post-date {
+  margin: 0 0 2.25rem;
+  font-size: 1rem;
+  font-style: italic;
+  color: var(--ctp-subtext0);
+}
+
 a {
   color: var(--ctp-blue);
   text-decoration: none;
