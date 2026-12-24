@@ -68,8 +68,20 @@ MONTHS = (
     "November",
     "December",
 )
+# the link back to the home page, first in a post page's <body>
+HOME_LINK = re.compile(r'[ \t]*<nav class="home-link">.*?</nav>\n?', re.DOTALL)
+HOME_LINK_HTML = """    <nav class="home-link">
+      <a href="../">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M19 12H5M12 19l-7-7 7-7" />
+        </svg>
+        Back to home
+      </a>
+    </nav>
+"""
+BODY_START = re.compile(r"<body[^>]*>\n?")
 # what build.py adds to a page, left out of its reading time
-NOT_READ = frozenset({"footer", "time"})
+NOT_READ = frozenset({"footer", "nav", "time"})
 # the home page's description, below the blog's name
 DESCRIPTION = re.compile(r'<p\s+class="description">(.*?)</p>', re.DOTALL)
 TAG = re.compile(r"<[^>]*>")
@@ -369,14 +381,28 @@ def with_date(html: str, day: str) -> str:
     return html[:title_end] + "\n" + line + html[title_end:]
 
 
+def with_home_link(html: str, where: str) -> str:
+    """Start the page's <body> with the home link, replacing any old one.
+
+    Raises:
+        SystemExit: If the page has no <body>.
+    """
+    html = HOME_LINK.sub("", html)
+    body = BODY_START.search(html)
+    if not body:
+        raise SystemExit(f"{where} has no <body>")
+    return html[: body.end()] + HOME_LINK_HTML + html[body.end() :]
+
+
 def edit_page(post: Post, html: str) -> str:
     """Set the post page's <title> and favicon, and add build.py's parts.
 
-    Those are its embed tags, date, and credits footer. Bloops writes its
-    own title and favicon, and none of the rest.
+    Those are its embed tags, home link, date, and credits footer. Bloops
+    writes its own title and favicon, and none of the rest.
 
     Raises:
-        SystemExit: If the page has no <title>, favicon link, or </body>.
+        SystemExit: If the page has no <title>, favicon link, <body>, or
+            </body>.
     """
     where = f"{post['slug']}/index.html"
     title = f"<title>{escape(post['title'])}</title>"
@@ -391,7 +417,7 @@ def edit_page(post: Post, html: str) -> str:
     url = f"{SITE_URL.rstrip('/')}/{post['slug']}/"
     tags = embed_tags("article", post["title"], post["excerpt"], url, CARD)
     html = with_date(with_embed_tags(html, tags, where), post["date"])
-    return with_credits(html, where)
+    return with_credits(with_home_link(html, where), where)
 
 
 def render_post(post: Post, page: PostText) -> str:

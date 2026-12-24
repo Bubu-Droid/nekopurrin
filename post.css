@@ -340,6 +340,36 @@ pre code.hljs {
   display: none;
 }
 
+/* the link back to the home page, above the title (written by build.py) */
+
+.home-link {
+  font-size: 1rem;
+}
+
+.home-link a {
+  display: inline-flex;
+  gap: 0.4em;
+  align-items: center;
+  border-bottom: none;
+  color: var(--ctp-subtext0);
+}
+
+.home-link a:hover {
+  color: var(--ctp-blue);
+}
+
+/* nudged down from the line's center to the text's visual middle */
+.home-link svg {
+  width: 1em;
+  height: 1em;
+  margin-top: 2px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 /* credits footer, last on every page (written by build.py) */
 
 .credits {
