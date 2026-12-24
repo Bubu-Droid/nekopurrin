@@ -6,8 +6,9 @@
 
 Also takes each post's title from the first <h1> on its page and writes it
 into posts.json and the page's <title>, points each post page at the
-blog's favicon, draws each post's link-embed card, and ends every page with
-the credits footer. Run after building or editing a post with bloops:
+blog's favicon, draws each post's link-embed card and adds the tags that
+show it, and ends every page with the credits footer. Run after building
+or editing a post with bloops:
 uv run build.py  (or python3 build.py, with Python 3.12+ and Pillow)
 
 With --check (used by the pre-push hook), fail if anything had to be updated.
@@ -51,6 +52,10 @@ BLOOPS = shlex.split(os.environ.get("BLOOPS", "bloops"))
 SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 TITLE = re.compile(r"<title>.*?</title>", re.DOTALL)
 ICON_LINK = re.compile(r'[ \t]*<link\s+rel="icon"[^>]*>\n?')
+# a post page's link-embed tags, written after its favicon links
+EMBED_TAG = re.compile(
+    r'[ \t]*<meta\s+(?:property="og:|name="twitter:)[^>]*>\n?'
+)
 # the favicon links of a post page, which is one folder below the root
 ICON_LINKS = """    <link rel="icon" href="../favicon.ico" sizes="any" />
     <link rel="icon" href="../favicon.svg" type="image/svg+xml" />
@@ -261,10 +266,37 @@ def with_credits(html: str, where: str) -> str:
     return html[:line_start] + CREDITS + html[line_start:]
 
 
-def edit_page(post: Post, html: str) -> str:
-    """Set the post page's <title>, favicon links, and credits footer.
+def site_domain() -> str:
+    """The blog's address without its scheme, such as 'my-blog.vercel.app'."""
+    return SITE_URL.rstrip("/").split("://", 1)[1]
 
-    Bloops writes its own title and favicon, and no footer.
+
+def embed_tags(post: Post) -> str:
+    """Render the tags that sites read to show a link to the post."""
+    url = f"{SITE_URL.rstrip('/')}/{post['slug']}/"
+    width, height = CARD_SIZE
+    tags = [
+        ("property", "og:type", "article"),
+        ("property", "og:site_name", site_domain()),
+        ("property", "og:title", post["title"]),
+        ("property", "og:description", post["excerpt"]),
+        ("property", "og:url", url),
+        ("property", "og:image", url + CARD),
+        ("property", "og:image:width", str(width)),
+        ("property", "og:image:height", str(height)),
+        ("property", "og:image:alt", post["title"]),
+        ("name", "twitter:card", "summary_large_image"),
+    ]
+    return "".join(
+        f'    <meta {attr}="{key}" content="{escape(value)}" />\n'
+        for attr, key, value in tags
+    )
+
+
+def edit_page(post: Post, html: str) -> str:
+    """Set the post page's <title>, favicon, embed tags, and credits footer.
+
+    Bloops writes its own title and favicon, and no embed tags or footer.
 
     Raises:
         SystemExit: If the page has no <title>, favicon link, or </body>.
@@ -274,11 +306,13 @@ def edit_page(post: Post, html: str) -> str:
     html, found = TITLE.subn(lambda _: title, html, count=1)
     if not found:
         raise SystemExit(f"{where} has no <title>")
-    # the blog's links go where the first icon link was; the rest are dropped
-    before, *after = ICON_LINK.split(html)
+    # the blog's links and embed tags go where the first icon link was;
+    # the other icon links and any old embed tags are dropped
+    before, *after = ICON_LINK.split(EMBED_TAG.sub("", html))
     if not after:
         raise SystemExit(f"{where} has no favicon link")
-    return with_credits(before + ICON_LINKS + "".join(after), where)
+    head = before + ICON_LINKS + embed_tags(post)
+    return with_credits(head + "".join(after), where)
 
 
 def render_post(post: Post, page: PostText) -> str:
@@ -434,8 +468,7 @@ def update_card(post: Post, page: PostText) -> bool:
     would show, so a newer Pillow drawing slightly different pixels does not
     count as a change.
     """
-    domain = SITE_URL.rstrip("/").split("://", 1)[1]
-    meta = f"{post['date']} · {reading_minutes(page)} min · {domain}"
+    meta = f"{post['date']} · {reading_minutes(page)} min · {site_domain()}"
     shown = json.dumps([CARD_DESIGN, post["title"], meta])
     fingerprint = hashlib.sha256(shown.encode()).hexdigest()
     path = ROOT / post["slug"] / CARD
